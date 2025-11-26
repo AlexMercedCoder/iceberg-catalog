@@ -12,7 +12,7 @@ def run_server():
     env = os.environ.copy()
     env["CATALOG_WAREHOUSE"] = "/tmp/warehouse"
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "main:app", "--port", "8000"],
+        [sys.executable, "-m", "uvicorn", "main:app", "--port", "8001"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env
@@ -28,7 +28,7 @@ def verify():
     cat1 = load_catalog(
         "cat1",
         **{
-            "uri": "http://127.0.0.1:8000",
+            "uri": "http://127.0.0.1:8001",
             "warehouse": "/tmp/warehouse",
             "prefix": "cat1",
         }
@@ -52,7 +52,7 @@ def verify():
     cat2 = load_catalog(
         "cat2",
         **{
-            "uri": "http://127.0.0.1:8000",
+            "uri": "http://127.0.0.1:8001",
             "warehouse": "/tmp/warehouse",
             "prefix": "cat2",
         }
@@ -75,17 +75,47 @@ def verify():
     except Exception as e:
         print(f"⚠️ Namespace creation failed in cat2: {e}")
 
-    # 3. Custom Metadata Isolation
+    # 4. Catalog Properties (IO Config)
+    print("\n--- Testing Catalog Properties ---")
+    props_url = "http://127.0.0.1:8001/v1/cat1/config/properties"
+    io_config = {
+        "s3.endpoint": "http://minio:9000",
+        "s3.access-key-id": "minioadmin",
+        "s3.secret-access-key": "minioadmin"
+    }
+    
+    # Set properties
+    resp = requests.post(props_url, json=io_config)
+    if resp.status_code != 200:
+        print(f"❌ Failed to set catalog properties: {resp.text}")
+    else:
+        print(f"✅ Set catalog properties: {resp.json()}")
+        
+    # Get properties
+    resp = requests.get(props_url)
+    if resp.status_code != 200:
+        print(f"❌ Failed to get catalog properties: {resp.text}")
+    else:
+        fetched_props = resp.json()
+        assert fetched_props["s3.endpoint"] == "http://minio:9000"
+        print(f"✅ Verified catalog properties persisted")
+
+    # 5. Custom Metadata Isolation
     print("\n--- Testing Custom Metadata Isolation ---")
     key = "meta_key"
     val1 = {"catalog": "cat1"}
     val2 = {"catalog": "cat2"}
     
-    url1 = f"http://127.0.0.1:8000/v1/cat1/ext/metadata/{key}"
-    url2 = f"http://127.0.0.1:8000/v1/cat2/ext/metadata/{key}"
+    url1 = f"http://127.0.0.1:8001/v1/cat1/ext/metadata/{key}"
+    url2 = f"http://127.0.0.1:8001/v1/cat2/ext/metadata/{key}"
     
-    requests.post(url1, json=val1)
-    requests.post(url2, json=val2)
+    print(f"POST {url1}")
+    r1 = requests.post(url1, json=val1)
+    print(f"Status: {r1.status_code}, Body: {r1.text}")
+    
+    print(f"POST {url2}")
+    r2 = requests.post(url2, json=val2)
+    print(f"Status: {r2.status_code}, Body: {r2.text}")
     
     resp1 = requests.get(url1).json()
     resp2 = requests.get(url2).json()

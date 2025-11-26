@@ -18,11 +18,42 @@ A Python-based implementation of the Apache Iceberg REST Catalog API.
 - Docker (optional)
 
 ### Configuration
-The catalog is configured via environment variables:
+
+The catalog can be configured via Environment Variables (global) or Catalog Properties (per-catalog).
+
+#### Environment Variables
 
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `CATALOG_WAREHOUSE` | Base path for table data (e.g. `s3://my-bucket/warehouse` or `/tmp/warehouse`) | `/tmp/warehouse` |
+| `CATALOG_PORT` | Port to run the server on | `8000` |
+| `S3_ENDPOINT_URL` | Global S3 Endpoint URL (for MinIO/S3-compatible) | `None` |
+| `AWS_ACCESS_KEY_ID` | Global AWS Access Key | `None` |
+| `AWS_SECRET_ACCESS_KEY` | Global AWS Secret Key | `None` |
+| `AWS_REGION` | Global AWS Region | `None` |
+
+#### Catalog Properties (Per-Catalog IO Config)
+
+You can configure IO settings per catalog using the `/v1/{catalog_name}/config/properties` endpoint. These properties override environment variables.
+
+| Property | Description | Example |
+|----------|-------------|---------|
+| `s3.endpoint` | S3 Endpoint URL | `http://minio:9000` |
+| `s3.access-key-id` | AWS Access Key | `minioadmin` |
+| `s3.secret-access-key` | AWS Secret Key | `minioadmin` |
+| `s3.region` | AWS Region | `us-east-1` |
+
+**Example: Setting properties via API**
+
+```bash
+curl -X POST http://localhost:8000/v1/my_catalog/config/properties \
+  -H "Content-Type: application/json" \
+  -d '{
+    "s3.endpoint": "http://minio:9000",
+    "s3.access-key-id": "minioadmin",
+    "s3.secret-access-key": "minioadmin"
+  }'
+```
 
 ### Running Locally
 

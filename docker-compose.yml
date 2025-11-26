@@ -4,7 +4,7 @@ services:
   catalog:
     image: alexmerced/iceberg-catalog
     ports:
-      - "8000:8000"
+      - "8001:8000"
     environment:
       - CATALOG_WAREHOUSE=s3://warehouse/
       - AWS_ACCESS_KEY_ID=minioadmin
@@ -44,7 +44,7 @@ services:
   iceberg-ui:
     image: alexmerced/iceberg-ui
     ports:
-      - "8001:8000"
+      - "8000:8000"
     environment:
       - CATALOG_WAREHOUSE=s3://warehouse/
       - AWS_ACCESS_KEY_ID=minioadmin

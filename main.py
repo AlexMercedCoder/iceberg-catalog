@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 from catalog.api.routes import config_router, catalog_router
+import uvicorn
+import os
 
 app = FastAPI(
     title="Python Iceberg REST Catalog",

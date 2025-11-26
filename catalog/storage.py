@@ -4,7 +4,7 @@ from sqlalchemy import create_engine, select, delete
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import IntegrityError
 
-from catalog.models import Base, NamespaceModel, TableModel, CustomMetadataModel
+from catalog.models import Base, NamespaceModel, TableModel, CustomMetadataModel, CatalogPropertyModel
 
 class CatalogStorage(ABC):
     @abstractmethod
@@ -64,12 +64,43 @@ class CatalogStorage(ABC):
     def delete_custom_metadata(self, catalog_name: str, key: str) -> None:
         pass
 
+    @abstractmethod
+    def get_catalog_properties(self, catalog_name: str) -> Dict[str, str]:
+        pass
+
+    @abstractmethod
+    def update_catalog_properties(self, catalog_name: str, updates: Dict[str, str]) -> None:
+        pass
+
 
 class SQLiteStorage(CatalogStorage):
     def __init__(self, db_path: str = "catalog.db"):
         self.engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
         Base.metadata.create_all(self.engine)
         self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
+
+    # ... (existing methods) ...
+
+    def get_catalog_properties(self, catalog_name: str) -> Dict[str, str]:
+        with self.SessionLocal() as session:
+            stmt = select(CatalogPropertyModel).where(CatalogPropertyModel.catalog_name == catalog_name)
+            props = session.execute(stmt).scalars().all()
+            return {p.key: p.value for p in props}
+
+    def update_catalog_properties(self, catalog_name: str, updates: Dict[str, str]) -> None:
+        with self.SessionLocal() as session:
+            for k, v in updates.items():
+                stmt = select(CatalogPropertyModel).where(
+                    CatalogPropertyModel.catalog_name == catalog_name,
+                    CatalogPropertyModel.key == k
+                )
+                existing = session.execute(stmt).scalar_one_or_none()
+                if existing:
+                    existing.value = v
+                else:
+                    new_prop = CatalogPropertyModel(catalog_name=catalog_name, key=k, value=v)
+                    session.add(new_prop)
+            session.commit()
 
     def _get_namespace_model(self, session: Session, catalog_name: str, namespace: List[str]) -> Optional[NamespaceModel]:
         if not namespace:

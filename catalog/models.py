@@ -126,3 +126,10 @@ class CustomMetadataModel(Base):
     
     key = Column(String, primary_key=True, index=True)
     value = Column(JSON, nullable=False)
+
+class CatalogPropertyModel(Base):
+    __tablename__ = "catalog_properties"
+
+    catalog_name = Column(String, primary_key=True)
+    key = Column(String, primary_key=True)
+    value = Column(String, nullable=False)
