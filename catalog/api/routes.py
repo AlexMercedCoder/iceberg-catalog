@@ -35,8 +35,17 @@ catalog_router = APIRouter()
 # --- Config ---
 
 @config_router.get("/v1/config", response_model=CatalogConfig)
-async def get_config(warehouse: Optional[str] = None):
-    default_warehouse = os.getenv("CATALOG_WAREHOUSE", "/tmp/warehouse")
+async def get_config(
+    warehouse: Optional[str] = None,
+    prefix: str = "default",
+    storage: CatalogStorage = Depends(get_storage)
+):
+    # Fetch catalog properties
+    catalog_props = storage.get_catalog_properties(prefix)
+    
+    # Determine warehouse: Catalog Property > Query Param > Env Var
+    default_warehouse = catalog_props.get("warehouse") or os.getenv("CATALOG_WAREHOUSE", "/tmp/warehouse")
+    
     return CatalogConfig(
         overrides={},
         defaults={
@@ -163,7 +172,13 @@ async def create_table(
     ns_parts = namespace.split("\x1f")
     
     try:
-        warehouse = os.getenv("CATALOG_WAREHOUSE", "/tmp/warehouse")
+        # Fetch catalog properties
+        catalog_props = storage.get_catalog_properties(prefix)
+        
+        # Determine warehouse location: Catalog Property > Env Var > Default
+        warehouse = catalog_props.get("warehouse") or os.getenv("CATALOG_WAREHOUSE", "/tmp/warehouse")
+        warehouse = warehouse.rstrip("/")
+        
         # Include catalog name in path to avoid collision
         location = request.location or f"{warehouse}/{prefix}/{'/'.join(ns_parts)}/{request.name}"
         table_uuid = uuid.uuid4()

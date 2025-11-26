@@ -42,6 +42,7 @@ You can configure IO settings per catalog using the `/v1/{catalog_name}/config/p
 | `s3.access-key-id` | AWS Access Key | `minioadmin` |
 | `s3.secret-access-key` | AWS Secret Key | `minioadmin` |
 | `s3.region` | AWS Region | `us-east-1` |
+| `warehouse` | Warehouse Location (overrides env var) | `s3://warehouse/my_cat` |
 
 **Example: Setting properties via API**
 
@@ -54,6 +55,8 @@ curl -X POST http://localhost:8000/v1/my_catalog/config/properties \
     "s3.secret-access-key": "minioadmin"
   }'
 ```
+
+> **Important**: If you want the server to use a specific warehouse location for a catalog (e.g. for `create_table`), you **must** set the `warehouse` property via this API. Passing it to `pyiceberg.load_catalog` only configures the client, not the server.
 
 ### Running Locally
 

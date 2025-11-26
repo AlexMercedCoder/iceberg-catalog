@@ -75,13 +75,14 @@ def verify():
     except Exception as e:
         print(f"⚠️ Namespace creation failed in cat2: {e}")
 
-    # 4. Catalog Properties (IO Config)
+    # 4. Catalog Properties (IO Config & Warehouse)
     print("\n--- Testing Catalog Properties ---")
     props_url = "http://127.0.0.1:8001/v1/cat1/config/properties"
     io_config = {
         "s3.endpoint": "http://minio:9000",
         "s3.access-key-id": "minioadmin",
-        "s3.secret-access-key": "minioadmin"
+        "s3.secret-access-key": "minioadmin",
+        "warehouse": "s3://special-warehouse"
     }
     
     # Set properties
@@ -98,6 +99,7 @@ def verify():
     else:
         fetched_props = resp.json()
         assert fetched_props["s3.endpoint"] == "http://minio:9000"
+        assert fetched_props["warehouse"] == "s3://special-warehouse"
         print(f"✅ Verified catalog properties persisted")
 
     # 5. Custom Metadata Isolation
