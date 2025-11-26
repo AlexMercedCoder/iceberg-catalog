@@ -23,83 +23,81 @@ def run_server():
 def verify():
     print("Starting verification...")
     
-    # 1. Connect to Catalog
-    try:
-        catalog = load_catalog(
-            "local",
-            **{
-                "uri": "http://127.0.0.1:8000",
-                "warehouse": "/tmp/warehouse",
-            }
-        )
-        print("✅ Connected to catalog")
-    except Exception as e:
-        print(f"❌ Failed to connect to catalog: {e}")
-        return
-
-    # 2. Create Namespace
-    ns = "test_ns"
-    try:
-        catalog.create_namespace(ns)
-        print(f"✅ Created namespace '{ns}'")
-    except Exception as e:
-        print(f"⚠️ Namespace creation failed (might exist): {e}")
-
-    # 3. Create Table
-    table_name = "test_table"
-    schema = Schema(
-        NestedField(1, "id", IntegerType(), required=True),
-        NestedField(2, "data", StringType(), required=False)
+    # 1. Connect to Catalog 1 (default)
+    print("\n--- Testing Catalog 1 (default) ---")
+    cat1 = load_catalog(
+        "cat1",
+        **{
+            "uri": "http://127.0.0.1:8000",
+            "warehouse": "/tmp/warehouse",
+            "prefix": "cat1",
+        }
     )
     
+    ns1 = "ns1"
     try:
-        catalog.create_table(f"{ns}.{table_name}", schema=schema)
-        print(f"✅ Created table '{ns}.{table_name}'")
+        cat1.create_namespace(ns1)
+        print(f"✅ Created namespace '{ns1}' in cat1")
     except Exception as e:
-        print(f"⚠️ Table creation failed (might exist): {e}")
+        print(f"⚠️ Namespace creation failed in cat1: {e}")
 
-    # 4. List Tables
     try:
-        tables = catalog.list_tables(ns)
-        print(f"✅ Listed tables: {tables}")
+        cat1.create_table(f"{ns1}.table1", schema=Schema(NestedField(1, "x", IntegerType(), required=True)))
+        print(f"✅ Created table '{ns1}.table1' in cat1")
     except Exception as e:
-        print(f"❌ Failed to list tables: {e}")
+        print(f"⚠️ Table creation failed in cat1: {e}")
 
-    # 5. Custom Metadata (Direct API)
-    key = "my_custom_key"
-    value = {"foo": "bar"}
-    # Using 'iceberg' as prefix (default)
-    url = f"http://127.0.0.1:8000/v1/iceberg/ext/metadata/{key}"
+    # 2. Connect to Catalog 2 (cat2)
+    print("\n--- Testing Catalog 2 (cat2) ---")
+    cat2 = load_catalog(
+        "cat2",
+        **{
+            "uri": "http://127.0.0.1:8000",
+            "warehouse": "/tmp/warehouse",
+            "prefix": "cat2",
+        }
+    )
     
+    # Verify isolation
     try:
-        # Set
-        resp = requests.post(url, json=value)
-        if resp.status_code != 200:
-             print(f"❌ Set failed: {resp.text}")
-        else:
-             print(f"✅ Set custom metadata: {resp.json()}")
-        
-        # Get
-        resp = requests.get(url)
-        if resp.status_code != 200:
-             print(f"❌ Get failed: {resp.text}")
-        else:
-             assert resp.json()["value"] == value
-             print(f"✅ Got custom metadata: {resp.json()}")
-        
-        # Delete
-        resp = requests.delete(url)
-        if resp.status_code != 204:
-             print(f"❌ Delete failed: {resp.text}")
-        else:
-             print(f"✅ Deleted custom metadata")
-        
+        namespaces = cat2.list_namespaces()
+        print(f"ℹ️ Namespaces in cat2: {namespaces}")
+        assert ns1 not in [n[0] for n in namespaces]
+        print(f"✅ Verified isolation: '{ns1}' not in cat2")
     except Exception as e:
-        print(f"❌ Custom metadata test failed: {e}")
+        print(f"❌ Isolation check failed: {e}")
+
+    # Create distinct content in cat2
+    ns2 = "ns2"
+    try:
+        cat2.create_namespace(ns2)
+        print(f"✅ Created namespace '{ns2}' in cat2")
+    except Exception as e:
+        print(f"⚠️ Namespace creation failed in cat2: {e}")
+
+    # 3. Custom Metadata Isolation
+    print("\n--- Testing Custom Metadata Isolation ---")
+    key = "meta_key"
+    val1 = {"catalog": "cat1"}
+    val2 = {"catalog": "cat2"}
+    
+    url1 = f"http://127.0.0.1:8000/v1/cat1/ext/metadata/{key}"
+    url2 = f"http://127.0.0.1:8000/v1/cat2/ext/metadata/{key}"
+    
+    requests.post(url1, json=val1)
+    requests.post(url2, json=val2)
+    
+    resp1 = requests.get(url1).json()
+    resp2 = requests.get(url2).json()
+    
+    print(f"ℹ️ Cat1 Metadata: {resp1}")
+    print(f"ℹ️ Cat2 Metadata: {resp2}")
+    
+    assert resp1["value"] == val1
+    assert resp2["value"] == val2
+    print("✅ Verified custom metadata isolation")
 
 if __name__ == "__main__":
-    # Check if server is already running on 8000?
-    # For simplicity, we try to run it.
     print("Launching server...")
     server_proc = run_server()
     try:

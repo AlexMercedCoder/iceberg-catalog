@@ -10,6 +10,9 @@ app = FastAPI(
 # Mount config router (global)
 app.include_router(config_router)
 
+# Mount config router with prefix support so clients can call /v1/{prefix}/config
+app.include_router(config_router, prefix="/v1/{prefix}")
+
 # Mount catalog router with prefix support
 # 1. Support /v1/{prefix}/...
 app.include_router(catalog_router, prefix="/v1/{prefix}")

@@ -94,6 +94,7 @@ class NamespaceModel(Base):
     __tablename__ = "namespaces"
 
     id = Column(Integer, primary_key=True, index=True)
+    catalog_name = Column(String, nullable=False, default="default") # Scope by catalog
     name = Column(String, nullable=False) # The last part of the namespace
     parent_id = Column(Integer, ForeignKey("namespaces.id"), nullable=True)
     properties = Column(JSON, default={})
@@ -103,7 +104,7 @@ class NamespaceModel(Base):
     tables = relationship("TableModel", back_populates="namespace")
 
     __table_args__ = (
-        UniqueConstraint('name', 'parent_id', name='uix_namespace_name_parent'),
+        UniqueConstraint('catalog_name', 'name', 'parent_id', name='uix_namespace_catalog_name_parent'),
     )
 
 class TableModel(Base):

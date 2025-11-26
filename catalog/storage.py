@@ -8,60 +8,60 @@ from catalog.models import Base, NamespaceModel, TableModel, CustomMetadataModel
 
 class CatalogStorage(ABC):
     @abstractmethod
-    def create_namespace(self, namespace: List[str], properties: Dict[str, str]) -> None:
+    def create_namespace(self, catalog_name: str, namespace: List[str], properties: Dict[str, str]) -> None:
         pass
 
     @abstractmethod
-    def get_namespace(self, namespace: List[str]) -> Optional[Dict[str, Any]]:
+    def get_namespace(self, catalog_name: str, namespace: List[str]) -> Optional[Dict[str, Any]]:
         pass
 
     @abstractmethod
-    def list_namespaces(self, parent: Optional[List[str]] = None) -> List[List[str]]:
+    def list_namespaces(self, catalog_name: str, parent: Optional[List[str]] = None) -> List[List[str]]:
         pass
 
     @abstractmethod
-    def drop_namespace(self, namespace: List[str]) -> None:
+    def drop_namespace(self, catalog_name: str, namespace: List[str]) -> None:
         pass
     
     @abstractmethod
-    def update_namespace_properties(self, namespace: List[str], removals: List[str], updates: Dict[str, str]) -> Dict[str, Any]:
+    def update_namespace_properties(self, catalog_name: str, namespace: List[str], removals: List[str], updates: Dict[str, str]) -> Dict[str, Any]:
         pass
 
     @abstractmethod
-    def create_table(self, namespace: List[str], table_name: str, metadata_location: str) -> None:
+    def create_table(self, catalog_name: str, namespace: List[str], table_name: str, metadata_location: str) -> None:
         pass
 
     @abstractmethod
-    def get_table(self, namespace: List[str], table_name: str) -> Optional[str]:
+    def get_table(self, catalog_name: str, namespace: List[str], table_name: str) -> Optional[str]:
         """Returns metadata_location"""
         pass
     
     @abstractmethod
-    def list_tables(self, namespace: List[str]) -> List[str]:
+    def list_tables(self, catalog_name: str, namespace: List[str]) -> List[str]:
         pass
 
     @abstractmethod
-    def drop_table(self, namespace: List[str], table_name: str) -> None:
+    def drop_table(self, catalog_name: str, namespace: List[str], table_name: str) -> None:
         pass
     
     @abstractmethod
-    def update_table(self, namespace: List[str], table_name: str, metadata_location: str) -> None:
+    def update_table(self, catalog_name: str, namespace: List[str], table_name: str, metadata_location: str) -> None:
         pass
     
     @abstractmethod
-    def rename_table(self, source_namespace: List[str], source_table: str, dest_namespace: List[str], dest_table: str) -> None:
+    def rename_table(self, catalog_name: str, source_namespace: List[str], source_table: str, dest_namespace: List[str], dest_table: str) -> None:
         pass
 
     @abstractmethod
-    def set_custom_metadata(self, key: str, value: Any) -> None:
+    def set_custom_metadata(self, catalog_name: str, key: str, value: Any) -> None:
         pass
 
     @abstractmethod
-    def get_custom_metadata(self, key: str) -> Optional[Any]:
+    def get_custom_metadata(self, catalog_name: str, key: str) -> Optional[Any]:
         pass
 
     @abstractmethod
-    def delete_custom_metadata(self, key: str) -> None:
+    def delete_custom_metadata(self, catalog_name: str, key: str) -> None:
         pass
 
 
@@ -71,7 +71,7 @@ class SQLiteStorage(CatalogStorage):
         Base.metadata.create_all(self.engine)
         self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
 
-    def _get_namespace_model(self, session: Session, namespace: List[str]) -> Optional[NamespaceModel]:
+    def _get_namespace_model(self, session: Session, catalog_name: str, namespace: List[str]) -> Optional[NamespaceModel]:
         if not namespace:
             return None
         
@@ -79,7 +79,11 @@ class SQLiteStorage(CatalogStorage):
         current_ns = None
         
         for part in namespace:
-            stmt = select(NamespaceModel).where(NamespaceModel.name == part, NamespaceModel.parent_id == parent_id)
+            stmt = select(NamespaceModel).where(
+                NamespaceModel.catalog_name == catalog_name,
+                NamespaceModel.name == part, 
+                NamespaceModel.parent_id == parent_id
+            )
             current_ns = session.execute(stmt).scalar_one_or_none()
             if not current_ns:
                 return None
@@ -87,17 +91,21 @@ class SQLiteStorage(CatalogStorage):
             
         return current_ns
 
-    def create_namespace(self, namespace: List[str], properties: Dict[str, str]) -> None:
+    def create_namespace(self, catalog_name: str, namespace: List[str], properties: Dict[str, str]) -> None:
         with self.SessionLocal() as session:
             parent_id = None
             for i, part in enumerate(namespace):
-                stmt = select(NamespaceModel).where(NamespaceModel.name == part, NamespaceModel.parent_id == parent_id)
+                stmt = select(NamespaceModel).where(
+                    NamespaceModel.catalog_name == catalog_name,
+                    NamespaceModel.name == part, 
+                    NamespaceModel.parent_id == parent_id
+                )
                 existing = session.execute(stmt).scalar_one_or_none()
                 
                 if not existing:
                     # Only the last part gets the properties
                     props = properties if i == len(namespace) - 1 else {}
-                    new_ns = NamespaceModel(name=part, parent_id=parent_id, properties=props)
+                    new_ns = NamespaceModel(catalog_name=catalog_name, name=part, parent_id=parent_id, properties=props)
                     session.add(new_ns)
                     session.commit()
                     session.refresh(new_ns)
@@ -105,38 +113,35 @@ class SQLiteStorage(CatalogStorage):
                 else:
                     parent_id = existing.id
             
-            # If the namespace already existed, we might want to update properties or raise error?
-            # Spec says 409 if already exists.
-            # For simplicity, if it exists, we just ensure properties are set if provided? 
-            # Actually, let's check if the full path existed before.
-            # But the loop above handles creation of intermediate parts.
-            pass
-
-    def get_namespace(self, namespace: List[str]) -> Optional[Dict[str, Any]]:
+    def get_namespace(self, catalog_name: str, namespace: List[str]) -> Optional[Dict[str, Any]]:
         with self.SessionLocal() as session:
-            ns = self._get_namespace_model(session, namespace)
+            ns = self._get_namespace_model(session, catalog_name, namespace)
             if ns:
                 return {"namespace": namespace, "properties": ns.properties}
             return None
 
-    def list_namespaces(self, parent: Optional[List[str]] = None) -> List[List[str]]:
+    def list_namespaces(self, catalog_name: str, parent: Optional[List[str]] = None) -> List[List[str]]:
         with self.SessionLocal() as session:
             parent_id = None
             if parent:
-                parent_ns = self._get_namespace_model(session, parent)
+                parent_ns = self._get_namespace_model(session, catalog_name, parent)
                 if not parent_ns:
                     raise ValueError("Parent namespace not found")
                 parent_id = parent_ns.id
             
-            stmt = select(NamespaceModel).where(NamespaceModel.parent_id == parent_id)
+            # We need to filter by catalog_name for top level too
+            stmt = select(NamespaceModel).where(
+                NamespaceModel.catalog_name == catalog_name,
+                NamespaceModel.parent_id == parent_id
+            )
             children = session.execute(stmt).scalars().all()
             
             base = parent if parent else []
             return [base + [child.name] for child in children]
 
-    def drop_namespace(self, namespace: List[str]) -> None:
+    def drop_namespace(self, catalog_name: str, namespace: List[str]) -> None:
         with self.SessionLocal() as session:
-            ns = self._get_namespace_model(session, namespace)
+            ns = self._get_namespace_model(session, catalog_name, namespace)
             if ns:
                 # Check if empty
                 if ns.children or ns.tables:
@@ -146,9 +151,9 @@ class SQLiteStorage(CatalogStorage):
             else:
                 raise ValueError("Namespace not found")
 
-    def update_namespace_properties(self, namespace: List[str], removals: List[str], updates: Dict[str, str]) -> Dict[str, Any]:
+    def update_namespace_properties(self, catalog_name: str, namespace: List[str], removals: List[str], updates: Dict[str, str]) -> Dict[str, Any]:
         with self.SessionLocal() as session:
-            ns = self._get_namespace_model(session, namespace)
+            ns = self._get_namespace_model(session, catalog_name, namespace)
             if not ns:
                 raise ValueError("Namespace not found")
             
@@ -171,9 +176,9 @@ class SQLiteStorage(CatalogStorage):
             
             return {"updated": updated_keys, "removed": removed, "missing": []}
 
-    def create_table(self, namespace: List[str], table_name: str, metadata_location: str) -> None:
+    def create_table(self, catalog_name: str, namespace: List[str], table_name: str, metadata_location: str) -> None:
         with self.SessionLocal() as session:
-            ns = self._get_namespace_model(session, namespace)
+            ns = self._get_namespace_model(session, catalog_name, namespace)
             if not ns:
                 raise ValueError("Namespace not found")
             
@@ -187,9 +192,9 @@ class SQLiteStorage(CatalogStorage):
             session.add(new_table)
             session.commit()
 
-    def get_table(self, namespace: List[str], table_name: str) -> Optional[str]:
+    def get_table(self, catalog_name: str, namespace: List[str], table_name: str) -> Optional[str]:
         with self.SessionLocal() as session:
-            ns = self._get_namespace_model(session, namespace)
+            ns = self._get_namespace_model(session, catalog_name, namespace)
             if not ns:
                 return None
             
@@ -199,9 +204,9 @@ class SQLiteStorage(CatalogStorage):
                 return table.metadata_location
             return None
 
-    def list_tables(self, namespace: List[str]) -> List[str]:
+    def list_tables(self, catalog_name: str, namespace: List[str]) -> List[str]:
         with self.SessionLocal() as session:
-            ns = self._get_namespace_model(session, namespace)
+            ns = self._get_namespace_model(session, catalog_name, namespace)
             if not ns:
                 raise ValueError("Namespace not found")
             
@@ -209,9 +214,9 @@ class SQLiteStorage(CatalogStorage):
             tables = session.execute(stmt).scalars().all()
             return [t.name for t in tables]
 
-    def drop_table(self, namespace: List[str], table_name: str) -> None:
+    def drop_table(self, catalog_name: str, namespace: List[str], table_name: str) -> None:
         with self.SessionLocal() as session:
-            ns = self._get_namespace_model(session, namespace)
+            ns = self._get_namespace_model(session, catalog_name, namespace)
             if not ns:
                 raise ValueError("Namespace not found")
             
@@ -223,9 +228,9 @@ class SQLiteStorage(CatalogStorage):
             session.delete(table)
             session.commit()
 
-    def update_table(self, namespace: List[str], table_name: str, metadata_location: str) -> None:
+    def update_table(self, catalog_name: str, namespace: List[str], table_name: str, metadata_location: str) -> None:
         with self.SessionLocal() as session:
-            ns = self._get_namespace_model(session, namespace)
+            ns = self._get_namespace_model(session, catalog_name, namespace)
             if not ns:
                 raise ValueError("Namespace not found")
             
@@ -237,9 +242,9 @@ class SQLiteStorage(CatalogStorage):
             table.metadata_location = metadata_location
             session.commit()
 
-    def rename_table(self, source_namespace: List[str], source_table: str, dest_namespace: List[str], dest_table: str) -> None:
+    def rename_table(self, catalog_name: str, source_namespace: List[str], source_table: str, dest_namespace: List[str], dest_table: str) -> None:
         with self.SessionLocal() as session:
-            src_ns = self._get_namespace_model(session, source_namespace)
+            src_ns = self._get_namespace_model(session, catalog_name, source_namespace)
             if not src_ns:
                 raise ValueError("Source namespace not found")
             
@@ -248,7 +253,7 @@ class SQLiteStorage(CatalogStorage):
             if not table:
                 raise ValueError("Source table not found")
             
-            dest_ns = self._get_namespace_model(session, dest_namespace)
+            dest_ns = self._get_namespace_model(session, catalog_name, dest_namespace)
             if not dest_ns:
                 raise ValueError("Destination namespace not found")
             
@@ -262,27 +267,43 @@ class SQLiteStorage(CatalogStorage):
             table.namespace_id = dest_ns.id
             session.commit()
 
-    def set_custom_metadata(self, key: str, value: Any) -> None:
+    def set_custom_metadata(self, catalog_name: str, key: str, value: Any) -> None:
+        # We need to scope custom metadata by catalog too?
+        # The user said "should be able to handle multiple catalogs".
+        # Custom metadata is "outside of Apache Iceberg tables".
+        # But presumably it should also be scoped.
+        # However, CustomMetadataModel only has key/value.
+        # I should probably update CustomMetadataModel too or just prefix the key.
+        # Let's prefix the key with catalog_name for simplicity in this iteration, 
+        # or update the model. Updating model is cleaner.
+        
+        # Wait, I didn't update CustomMetadataModel in the previous step.
+        # I'll just prefix the key: "{catalog_name}/{key}"
+        
+        full_key = f"{catalog_name}/{key}"
+        
         with self.SessionLocal() as session:
-            stmt = select(CustomMetadataModel).where(CustomMetadataModel.key == key)
+            stmt = select(CustomMetadataModel).where(CustomMetadataModel.key == full_key)
             existing = session.execute(stmt).scalar_one_or_none()
             
             if existing:
                 existing.value = value
             else:
-                new_meta = CustomMetadataModel(key=key, value=value)
+                new_meta = CustomMetadataModel(key=full_key, value=value)
                 session.add(new_meta)
             session.commit()
 
-    def get_custom_metadata(self, key: str) -> Optional[Any]:
+    def get_custom_metadata(self, catalog_name: str, key: str) -> Optional[Any]:
+        full_key = f"{catalog_name}/{key}"
         with self.SessionLocal() as session:
-            stmt = select(CustomMetadataModel).where(CustomMetadataModel.key == key)
+            stmt = select(CustomMetadataModel).where(CustomMetadataModel.key == full_key)
             meta = session.execute(stmt).scalar_one_or_none()
             return meta.value if meta else None
 
-    def delete_custom_metadata(self, key: str) -> None:
+    def delete_custom_metadata(self, catalog_name: str, key: str) -> None:
+        full_key = f"{catalog_name}/{key}"
         with self.SessionLocal() as session:
-            stmt = select(CustomMetadataModel).where(CustomMetadataModel.key == key)
+            stmt = select(CustomMetadataModel).where(CustomMetadataModel.key == full_key)
             meta = session.execute(stmt).scalar_one_or_none()
             if meta:
                 session.delete(meta)

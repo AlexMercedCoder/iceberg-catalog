@@ -5,10 +5,10 @@ WORKDIR /app
 COPY pyproject.toml .
 COPY README.md .
 
-# Install dependencies
-RUN pip install --no-cache-dir .
-
 COPY . .
+
+# Install dependencies and the package
+RUN pip install --no-cache-dir .
 
 # Expose port
 EXPOSE 8000

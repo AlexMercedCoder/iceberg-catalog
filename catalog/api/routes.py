@@ -46,14 +46,16 @@ async def get_config(warehouse: Optional[str] = None):
 
 # --- Namespaces ---
 
+
 @catalog_router.get("/namespaces", response_model=ListNamespacesResponse)
 async def list_namespaces(
     parent: Optional[str] = None, 
+    prefix: str = "default", # Default if not provided (e.g. /v1/namespaces)
     storage: CatalogStorage = Depends(get_storage)
 ):
     parent_parts = parent.split("\x1f") if parent else None
     try:
-        namespaces = storage.list_namespaces(parent_parts)
+        namespaces = storage.list_namespaces(prefix, parent_parts)
         return ListNamespacesResponse(namespaces=namespaces)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -61,10 +63,12 @@ async def list_namespaces(
 @catalog_router.post("/namespaces", response_model=CreateNamespaceResponse)
 async def create_namespace(
     request: CreateNamespaceRequest, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
+    print(f"DEBUG: create_namespace prefix={prefix} request={request}")
     try:
-        storage.create_namespace(request.namespace, request.properties or {})
+        storage.create_namespace(prefix, request.namespace, request.properties or {})
         return CreateNamespaceResponse(namespace=request.namespace, properties=request.properties)
     except Exception as e:
         raise HTTPException(status_code=409, detail=str(e))
@@ -72,10 +76,11 @@ async def create_namespace(
 @catalog_router.get("/namespaces/{namespace}", response_model=GetNamespaceResponse)
 async def get_namespace(
     namespace: str, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     ns_parts = namespace.split("\x1f")
-    ns = storage.get_namespace(ns_parts)
+    ns = storage.get_namespace(prefix, ns_parts)
     if not ns:
         raise HTTPException(status_code=404, detail="Namespace not found")
     return GetNamespaceResponse(namespace=ns["namespace"], properties=ns["properties"])
@@ -83,11 +88,12 @@ async def get_namespace(
 @catalog_router.delete("/namespaces/{namespace}")
 async def drop_namespace(
     namespace: str, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     ns_parts = namespace.split("\x1f")
     try:
-        storage.drop_namespace(ns_parts)
+        storage.drop_namespace(prefix, ns_parts)
         return Response(status_code=204)
     except ValueError as e:
         if "not empty" in str(e):
@@ -98,11 +104,12 @@ async def drop_namespace(
 async def update_namespace_properties(
     namespace: str, 
     request: UpdateNamespacePropertiesRequest, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     ns_parts = namespace.split("\x1f")
     try:
-        result = storage.update_namespace_properties(ns_parts, request.removals or [], request.updates or {})
+        result = storage.update_namespace_properties(prefix, ns_parts, request.removals or [], request.updates or {})
         return UpdateNamespacePropertiesResponse(**result)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -112,11 +119,12 @@ async def update_namespace_properties(
 @catalog_router.get("/namespaces/{namespace}/tables", response_model=ListTablesResponse)
 async def list_tables(
     namespace: str, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     ns_parts = namespace.split("\x1f")
     try:
-        table_names = storage.list_tables(ns_parts)
+        table_names = storage.list_tables(prefix, ns_parts)
         identifiers = [TableIdentifier(namespace=ns_parts, name=t) for t in table_names]
         return ListTablesResponse(identifiers=identifiers)
     except ValueError as e:
@@ -126,13 +134,15 @@ async def list_tables(
 async def create_table(
     namespace: str, 
     request: CreateTableRequest, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     ns_parts = namespace.split("\x1f")
     
     try:
         warehouse = os.getenv("CATALOG_WAREHOUSE", "/tmp/warehouse")
-        location = request.location or f"{warehouse}/{'/'.join(ns_parts)}/{request.name}"
+        # Include catalog name in path to avoid collision
+        location = request.location or f"{warehouse}/{prefix}/{'/'.join(ns_parts)}/{request.name}"
         table_uuid = uuid.uuid4()
         
         metadata = {
@@ -166,7 +176,7 @@ async def create_table(
             with out_file.create() as f:
                 f.write(json.dumps(metadata).encode('utf-8'))
             
-            storage.create_table(ns_parts, request.name, metadata_location)
+            storage.create_table(prefix, ns_parts, request.name, metadata_location)
             
         return CreateTableResponse(
             metadata_location=metadata_location,
@@ -183,10 +193,11 @@ async def create_table(
 async def load_table(
     namespace: str, 
     table: str, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     ns_parts = namespace.split("\x1f")
-    metadata_location = storage.get_table(ns_parts, table)
+    metadata_location = storage.get_table(prefix, ns_parts, table)
     if not metadata_location:
         raise HTTPException(status_code=404, detail="Table not found")
     
@@ -208,11 +219,12 @@ async def load_table(
 async def drop_table(
     namespace: str, 
     table: str, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     ns_parts = namespace.split("\x1f")
     try:
-        storage.drop_table(ns_parts, table)
+        storage.drop_table(prefix, ns_parts, table)
         return Response(status_code=204)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -220,10 +232,12 @@ async def drop_table(
 @catalog_router.post("/tables/rename")
 async def rename_table(
     request: RenameTableRequest, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     try:
         storage.rename_table(
+            prefix,
             request.source.namespace, request.source.name,
             request.destination.namespace, request.destination.name
         )
@@ -238,9 +252,10 @@ async def rename_table(
 @catalog_router.get("/ext/metadata/{key}")
 async def get_custom_metadata(
     key: str, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
-    val = storage.get_custom_metadata(key)
+    val = storage.get_custom_metadata(prefix, key)
     if val is None:
         raise HTTPException(status_code=404, detail="Metadata key not found")
     return {"key": key, "value": val}
@@ -249,18 +264,20 @@ async def get_custom_metadata(
 async def set_custom_metadata(
     key: str, 
     request: Request,
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     body = await request.json()
-    storage.set_custom_metadata(key, body)
+    storage.set_custom_metadata(prefix, key, body)
     return {"key": key, "value": body}
 
 @catalog_router.delete("/ext/metadata/{key}")
 async def delete_custom_metadata(
     key: str, 
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
-    storage.delete_custom_metadata(key)
+    storage.delete_custom_metadata(prefix, key)
     return Response(status_code=204)
 
 # --- Commit (Simplified) ---
@@ -269,10 +286,11 @@ async def commit_table(
     namespace: str,
     table: str,
     request: CommitTransactionRequest,
+    prefix: str = "default",
     storage: CatalogStorage = Depends(get_storage)
 ):
     ns_parts = namespace.split("\x1f")
-    current_loc = storage.get_table(ns_parts, table)
+    current_loc = storage.get_table(prefix, ns_parts, table)
     if not current_loc:
         raise HTTPException(status_code=404, detail="Table not found")
         
