@@ -1,0 +1,19 @@
+[project]
+name = "python-iceberg-catalog"
+version = "0.1.0"
+description = "A Python-based Apache Iceberg REST Catalog"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+    "sqlalchemy",
+    "pyiceberg",
+    "s3fs",
+    "aiobotocore",
+    "requests",
+]
+
+[tool.setuptools]
+packages = ["catalog"]
