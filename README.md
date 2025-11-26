@@ -5,57 +5,133 @@ A Python-based implementation of the Apache Iceberg REST Catalog API.
 ## Features
 
 - **Standard Iceberg REST API**: Supports namespaces, tables, and config endpoints.
+- **Multi-Catalog Support**: Run multiple isolated catalogs on the same server using URL prefixes.
 - **Pluggable Storage**: Comes with SQLite storage for metadata, extensible to other DBs.
 - **Pluggable I/O**: Supports S3 and local filesystem via PyIceberg's FileIO.
 - **Custom Metadata**: Extension endpoints to store arbitrary JSON metadata.
 - **Extensible Auth**: Interface for custom authentication logic.
 
-## Setup
+## Getting Started
 
-1. **Install Dependencies**:
-   ```bash
-   pip install -e .
-   ```
+### Prerequisites
+- Python 3.9+
+- Docker (optional)
 
-2. **Run the Server**:
-   ```bash
-   uvicorn main:app --reload
-   ```
-   The server will start at `http://127.0.0.1:8000`.
+### Configuration
+The catalog is configured via environment variables:
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `CATALOG_WAREHOUSE` | Base path for table data (e.g. `s3://my-bucket/warehouse` or `/tmp/warehouse`) | `/tmp/warehouse` |
+
+### Running Locally
+
+1.  **Install Dependencies**:
+    ```bash
+    pip install -e .
+    ```
+
+2.  **Run the Server**:
+    ```bash
+    export CATALOG_WAREHOUSE=/tmp/warehouse
+    uvicorn main:app --reload --host 0.0.0.0 --port 8000
+    ```
+    The server will start at `http://127.0.0.1:8000`.
+
+### Running via Docker
+
+You can run the pre-built image `alexmerced/iceberg-catalog`:
+
+```bash
+docker run -p 8000:8000 -e CATALOG_WAREHOUSE=/tmp/warehouse alexmerced/iceberg-catalog
+```
+
+To mount a local directory for the warehouse (persistence):
+```bash
+docker run -p 8000:8000 \
+  -v $(pwd)/warehouse:/tmp/warehouse \
+  -e CATALOG_WAREHOUSE=/tmp/warehouse \
+  alexmerced/iceberg-catalog
+```
 
 ## Usage with PyIceberg
 
-You can connect to this catalog using `pyiceberg`:
+You can connect to this catalog using `pyiceberg`. The URL prefix determines the catalog name.
+
+**Example: Connecting to a catalog named `my_team_catalog`**
 
 ```python
 from pyiceberg.catalog import load_catalog
 
 catalog = load_catalog(
-    "my_catalog",
+    "my_team_catalog",
     **{
         "uri": "http://127.0.0.1:8000",
-        "warehouse": "/tmp/warehouse", # For local testing
+        "prefix": "my_team_catalog", # IMPORTANT: Matches the URL prefix
+        "warehouse": "s3://my-bucket/warehouse",
     }
 )
 
 # Create a namespace
-catalog.create_namespace("my_ns")
+catalog.create_namespace("analytics")
 
 # Create a table
 from pyiceberg.schema import Schema
 from pyiceberg.types import NestedField, StringType
 
 schema = Schema(NestedField(1, "data", StringType(), required=True))
-catalog.create_table("my_ns.my_table", schema=schema)
-
-# List tables
-print(catalog.list_tables("my_ns"))
+catalog.create_table("analytics.logs", schema=schema)
 ```
+
+## Extensibility
+
+This catalog is designed to be easily extended.
+
+### 1. Storage Backend (Database)
+By default, metadata is stored in SQLite. To use Postgres, MySQL, or others:
+
+1.  Open `catalog/storage.py`.
+2.  Create a new class inheriting from `CatalogStorage`.
+3.  Implement the abstract methods (`create_namespace`, `get_table`, etc.).
+4.  In `catalog/api/routes.py`, update the `get_storage` dependency to return your new storage class.
+
+```python
+# catalog/storage.py
+class PostgresStorage(CatalogStorage):
+    def __init__(self, connection_string):
+        # Setup SQLAlchemy engine with Postgres
+        pass
+    # ... implement methods ...
+```
+
+### 2. Authentication
+By default, no authentication is enforced. To add Auth (e.g., OAuth2, Basic Auth):
+
+1.  Open `catalog/auth.py`.
+2.  Create a new class inheriting from `AuthenticationProvider`.
+3.  Implement `get_user(request: Request)`.
+4.  In `catalog/api/routes.py`, update the `get_auth` dependency.
+
+```python
+# catalog/auth.py
+class BasicAuthProvider(AuthenticationProvider):
+    def get_user(self, request: Request) -> str:
+        # Check Authorization header
+        return user_id
+```
+
+### 3. Custom Metadata
+The catalog exposes endpoints to store arbitrary JSON metadata associated with a catalog.
+- `GET /v1/{catalog_name}/ext/metadata/{key}`
+- `POST /v1/{catalog_name}/ext/metadata/{key}`
+- `DELETE /v1/{catalog_name}/ext/metadata/{key}`
+
+This is useful for storing UI configurations, tags, or other auxiliary data not covered by the Iceberg spec.
 
 ## API Endpoints
 
 ### Standard Iceberg
-- `GET /v1/config`
+- `GET /v1/{prefix}/config`
 - `GET /v1/{prefix}/namespaces`
 - `POST /v1/{prefix}/namespaces`
 - `GET /v1/{prefix}/namespaces/{namespace}`
@@ -68,14 +144,6 @@ print(catalog.list_tables("my_ns"))
 - `POST /v1/{prefix}/tables/rename`
 
 ### Extensions
-- `GET /v1/{prefix}/ext/metadata/{key}`: Get custom metadata.
-- `POST /v1/{prefix}/ext/metadata/{key}`: Set custom metadata (JSON body).
-- `DELETE /v1/{prefix}/ext/metadata/{key}`: Delete custom metadata.
-
-## Extending the Catalog
-
-### Storage
-Implement the `CatalogStorage` abstract base class in `catalog/storage.py` to add support for Postgres, MySQL, etc.
-
-### Authentication
-Implement the `AuthenticationProvider` abstract base class in `catalog/auth.py` to add OAuth2, Basic Auth, etc.
+- `GET /v1/{prefix}/ext/metadata/{key}`
+- `POST /v1/{prefix}/ext/metadata/{key}`
+- `DELETE /v1/{prefix}/ext/metadata/{key}`
