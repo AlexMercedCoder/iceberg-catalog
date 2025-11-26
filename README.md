@@ -54,6 +54,21 @@ docker run -p 8000:8000 \
   alexmerced/iceberg-catalog
 ```
 
+### Running with MinIO (Docker Compose)
+
+To run the catalog with MinIO (S3-compatible storage) using Docker Compose:
+
+1.  **Create `docker-compose.yml`** (provided in the repo).
+2.  **Run**:
+    ```bash
+    docker-compose up
+    ```
+    This starts:
+    - **Catalog**: http://localhost:8000
+    - **MinIO Console**: http://localhost:9001 (User: `minioadmin`, Pass: `minioadmin`)
+    - **MinIO API**: http://localhost:9000
+    - **mc**: Automatically creates a `warehouse` bucket.
+
 ## Usage with PyIceberg
 
 You can connect to this catalog using `pyiceberg`. The URL prefix determines the catalog name.
@@ -81,6 +96,30 @@ from pyiceberg.types import NestedField, StringType
 
 schema = Schema(NestedField(1, "data", StringType(), required=True))
 catalog.create_table("analytics.logs", schema=schema)
+```
+
+**Example: Using MinIO (S3)**
+
+If running via Docker Compose with MinIO:
+
+```python
+from pyiceberg.catalog import load_catalog
+
+catalog = load_catalog(
+    "minio_catalog",
+    **{
+        "uri": "http://localhost:8000",
+        "prefix": "minio_catalog",
+        "warehouse": "s3://warehouse/minio_catalog",
+        "s3.endpoint": "http://localhost:9000",
+        "s3.access-key-id": "minioadmin",
+        "s3.secret-access-key": "minioadmin",
+    }
+)
+
+# Create namespace and table
+catalog.create_namespace("test_ns")
+# ...
 ```
 
 ## Extensibility
